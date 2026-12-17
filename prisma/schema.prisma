@@ -1,0 +1,227 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AdminRole {
+  AREA_ADMIN
+  SUPER_ADMIN
+}
+
+enum TripStatus {
+  SCHEDULED
+  DISPATCHED
+  ARRIVED
+  COMPLETED
+  DELAYED
+  CANCELLED
+}
+
+enum ComplaintCategory {
+  NO_SUPPLY
+  INSUFFICIENT_WATER
+  TANKER_LATE
+  TANKER_NOT_ARRIVED
+  WATER_QUALITY
+  OTHER
+}
+
+enum ComplaintStatus {
+  OPEN
+  ACKNOWLEDGED
+  IN_PROGRESS
+  RESOLVED
+  REJECTED
+}
+
+model Area {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  city        String   @default("Mangaluru")
+  district    String   @default("Dakshina Kannada")
+  state       String   @default("Karnataka")
+  centroidLat Float
+  centroidLng Float
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  deliveryPoints DeliveryPoint[]
+  admins         Admin[]
+  tankers        Tanker[]
+  trips          TankerTrip[]
+  complaints     Complaint[]
+}
+
+model DeliveryPoint {
+  id        String   @id @default(cuid())
+  areaId    String
+  name      String
+  lat       Float
+  lng       Float
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  area       Area                @relation(fields: [areaId], references: [id], onDelete: Cascade)
+  trips      TankerTrip[]        @relation("CurrentDeliveryPoint")
+  tripStops  TripDeliveryPoint[]
+  complaints Complaint[]
+
+  @@index([areaId])
+}
+
+model Admin {
+  id                 String    @id @default(cuid())
+  adminCode          String    @unique
+  fullName           String
+  phone              String
+  passwordHash       String
+  role               AdminRole @default(AREA_ADMIN)
+  areaId             String?
+  isActive           Boolean   @default(true)
+  mustChangePassword Boolean   @default(false)
+  lastLoginAt        DateTime?
+  failedLoginCount   Int       @default(0)
+  lockedUntil        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  area              Area?            @relation(fields: [areaId], references: [id], onDelete: SetNull)
+  createdTrips      TankerTrip[]     @relation("CreatedByAdmin")
+  tripEvents        TripEvent[]
+  handledComplaints Complaint[]      @relation("HandledByAdmin")
+  complaintEvents   ComplaintEvent[]
+
+  @@index([areaId])
+}
+
+model Tanker {
+  id             String   @id @default(cuid())
+  registrationNo String   @unique
+  driverName     String
+  driverPhone    String
+  capacityLitres Int
+  areaId         String
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  area  Area         @relation(fields: [areaId], references: [id], onDelete: Cascade)
+  trips TankerTrip[]
+
+  @@index([areaId])
+}
+
+model TankerTrip {
+  id                     String     @id @default(cuid())
+  tankerId               String
+  areaId                 String
+  createdByAdminId       String
+  sourceName             String
+  volumeLitres           Int
+  scheduledAt            DateTime
+  etaAt                  DateTime
+  status                 TripStatus @default(SCHEDULED)
+  delayReason            String?
+  currentLat             Float?
+  currentLng             Float?
+  lastLocationAt         DateTime?
+  currentDeliveryPointId String?
+  notes                  String?
+  createdAt              DateTime   @default(now())
+  updatedAt              DateTime   @updatedAt
+
+  tanker               Tanker              @relation(fields: [tankerId], references: [id], onDelete: Restrict)
+  area                 Area                @relation(fields: [areaId], references: [id], onDelete: Cascade)
+  createdByAdmin       Admin               @relation("CreatedByAdmin", fields: [createdByAdminId], references: [id], onDelete: Restrict)
+  currentDeliveryPoint DeliveryPoint?      @relation("CurrentDeliveryPoint", fields: [currentDeliveryPointId], references: [id], onDelete: SetNull)
+  stops                TripDeliveryPoint[]
+  events               TripEvent[]
+  complaints           Complaint[]
+
+  @@index([areaId, status, etaAt])
+}
+
+model TripDeliveryPoint {
+  id              String    @id @default(cuid())
+  tripId          String
+  deliveryPointId String
+  stopOrder       Int
+  arrivedAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  trip          TankerTrip    @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  deliveryPoint DeliveryPoint @relation(fields: [deliveryPointId], references: [id], onDelete: Restrict)
+
+  @@unique([tripId, deliveryPointId])
+  @@unique([tripId, stopOrder])
+}
+
+model TripEvent {
+  id         String      @id @default(cuid())
+  tripId     String
+  adminId    String
+  type       String
+  fromStatus TripStatus?
+  toStatus   TripStatus?
+  note       String?
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  trip  TankerTrip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  admin Admin      @relation(fields: [adminId], references: [id], onDelete: Restrict)
+
+  @@index([tripId, createdAt])
+}
+
+model Complaint {
+  id               String            @id @default(cuid())
+  ticketNo         String            @unique
+  areaId           String
+  deliveryPointId  String?
+  tripId           String?
+  category         ComplaintCategory
+  description      String
+  contactName      String
+  contactPhone     String
+  lat              Float?
+  lng              Float?
+  status           ComplaintStatus   @default(OPEN)
+  resolutionNote   String?
+  resolvedAt       DateTime?
+  handledByAdminId String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  area           Area             @relation(fields: [areaId], references: [id], onDelete: Cascade)
+  deliveryPoint  DeliveryPoint?   @relation(fields: [deliveryPointId], references: [id], onDelete: SetNull)
+  trip           TankerTrip?      @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  handledByAdmin Admin?           @relation("HandledByAdmin", fields: [handledByAdminId], references: [id], onDelete: SetNull)
+  events         ComplaintEvent[]
+
+  @@index([areaId, status, createdAt])
+}
+
+model ComplaintEvent {
+  id           String           @id @default(cuid())
+  complaintId  String
+  adminId      String?
+  type         String
+  fromStatus   ComplaintStatus?
+  toStatus     ComplaintStatus?
+  publicNote   String?
+  internalNote String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  complaint Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  admin     Admin?    @relation(fields: [adminId], references: [id], onDelete: SetNull)
+
+  @@index([complaintId, createdAt])
+}

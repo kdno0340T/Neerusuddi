@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: neerusuddi-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: neerusuddi
+      POSTGRES_PASSWORD: neerusuddi_dev
+      POSTGRES_DB: neerusuddi
+    ports:
+      - "5432:5432"
+    volumes:
+      - neerusuddi_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U neerusuddi -d neerusuddi"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  neerusuddi_pgdata:
